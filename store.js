@@ -14,7 +14,7 @@ export async function sync() { // слить облако и телефон; tru
   try {
     const remote = new Set(await call('getKeys')), local = keys().filter(k => k !== 'active'); let fresh = false;
     for (const k of local) if (!remote.has(k)) { if (synced.has(k)) { mem.delete(k); ls.del(k); mark(k, false); fresh = true; } else { const s = mem.get(k) ?? ls.get(k); if (s && s.length <= 4096) call('setItem', k, s).then(() => mark(k, true)).catch(() => {}); } }
-    const need = [...remote].filter(k => k !== 'active' && (!local.includes(k) || (!k.startsWith('w_') && synced.has(k))));
+    const need = [...remote].filter(k => k !== 'active' && (!local.includes(k) || (!/^[wm]_/.test(k) && synced.has(k))));
     for (let i = 0; i < need.length; i += 50) { const got = await call('getItems', need.slice(i, i + 50)); for (const [k, v] of Object.entries(got)) if (v) { if ((mem.get(k) ?? ls.get(k)) !== v) fresh = true; mem.set(k, v); ls.set(k, v); mark(k, true); } }
     return fresh;
   } catch { return false; }
@@ -22,3 +22,5 @@ export async function sync() { // слить облако и телефон; tru
 // тренировка: {t начало, d секунд, n название, e: [[id, [[вес, повторы], ...]], ...]}
 export const workouts = () => keys().filter(k => k.startsWith('w_')).map(k => { const w = get(k); return w && { ...w, k }; }).filter(Boolean).sort((a, b) => b.t - a.t);
 export function wipe() { for (const k of keys()) del(k); }
+/** Все записи с ключом на prefix (например, замеры m_...). */
+export const list = prefix => keys().filter(k => k.startsWith(prefix)).map(k => { const w = get(k); return w && { ...w, k }; }).filter(Boolean);

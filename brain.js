@@ -1,6 +1,6 @@
 // Расчёты и подбор: калькулятор, свежесть мышц, составление тренировки, замены.
-import { EX, PLANS, GEAR } from './data.js';
-import * as S from './store.js';
+import { EX, PLANS, GEAR } from './data.js?v=2';
+import * as S from './store.js?v=2';
 export const DAY = 864e5, KG = v => String(Math.round(v * 10) / 10).replace('.', ',');
 export const blank = { sex: 'm', age: 25, h: 175, kg: 72, goal: 'keep', day: 0, days: 3, lvl: 1, gear: [], pain: [], min: 30 };
 export const prof = () => ({ ...blank, ...S.get('profile', {}) });
@@ -8,8 +8,8 @@ export const prof = () => ({ ...blank, ...S.get('profile', {}) });
 export function calc(p) {
   const bmi = p.kg / (p.h / 100) ** 2, bmr = 10 * p.kg + 6.25 * p.h - 5 * p.age + (p.sex === 'm' ? 5 : -161), keep = bmr * [1.3, 1.45, 1.6][p.day] + p.days * 250 / 7;
   let goal = p.goal, why = ''; if (goal === 'lose' && p.age < 18) { goal = 'keep'; why = 'До 18 лет урезать еду не стоит: организм ещё растёт. Поэтому здесь норма без похудения.'; } else if (goal === 'lose' && bmi < 20) { goal = 'keep'; why = 'Вес и так небольшой, худеть дальше вредно. Поэтому здесь норма для поддержания.'; }
-  const kcal = Math.round(Math.max(goal === 'lose' ? keep * .85 : goal === 'gain' ? keep * 1.1 : keep, bmr) / 10) * 10, ref = Math.min(p.kg, 27 * (p.h / 100) ** 2), prot = Math.round(ref * (goal === 'keep' ? 1.5 : 1.8)), fat = Math.round(ref * .9), carb = Math.max(0, Math.round((kcal - prot * 4 - fat * 9) / 4));
-  return { bmi, bmr: Math.round(bmr), keep: Math.round(keep / 10) * 10, kcal, prot, fat, carb, water: Math.round(p.kg * .032 * 10) / 10, goal, why };
+  let adj = p.adj || 0; if (adj < 0 && (p.age < 18 || bmi < 20)) adj = 0; const kcal = Math.round(Math.max((goal === 'lose' ? keep * .85 : goal === 'gain' ? keep * 1.1 : keep) + adj, bmr) / 10) * 10, ref = Math.min(p.kg, 27 * (p.h / 100) ** 2), prot = Math.round(ref * (goal === 'keep' ? 1.5 : 1.8)), fat = Math.round(ref * .9), carb = Math.max(0, Math.round((kcal - prot * 4 - fat * 9) / 4));
+  return { bmi, bmr: Math.round(bmr), keep: Math.round(keep / 10) * 10, kcal, prot, fat, carb, water: Math.round(p.kg * .032 * 10) / 10, goal, why, adj };
 }
 export const fits = (e, p) => e.g.every(g => p.gear.includes(g)) && !e.p.some(x => p.pain.includes(x));
 export const why = (e, p) => { const g = e.g.filter(g => !p.gear.includes(g)).map(g => GEAR[g].toLowerCase()); return g.length ? 'Нужно: ' + g.join(', ') : ''; };
@@ -29,7 +29,9 @@ export function target(id, p) {
 export function build(plan, p, min = p.min) {
   if (plan.fixed) { const used = new Set(), ids = plan.fixed.map(id => { const e = EX[id]; if (fits(e, p) && !used.has(id)) { used.add(id); return id; } for (const m of e.m) { const o = options(m, { ...p, gear: [] }, used).find(x => !used.has(x.id)); if (o) { used.add(o.id); return o.id; } } return null; }).filter(Boolean); return ids.map(id => ({ id, sets: 1, sec: 30, rest: 15 })); }
   const total = Math.max(4, Math.round(min / 2.1)), per = p.lvl === 1 && min < 25 ? 2 : 3, n = Math.max(2, Math.min(plan.slots.length, Math.round(total / per))), used = new Set(), res = [];
-  const near = { lats: 'lowback', traps: 'lowback', delts: 'chest', biceps: 'forearms', hams: 'glutes', glutes: 'hams' }; for (const m of plan.slots) { if (res.length >= n) break; const free = x => !used.has(x.id), o = options(m, p, used).find(free) || (near[m] && options(near[m], p, used).find(free)); if (o) { used.add(o.id); res.push({ id: o.id, sets: per, rest: o.rest }); } } let left = total - res.length * per; for (let i = 0; left > 0 && i < res.length; i++, left--) res[i].sets++; return res;
+  // упор по итогам замеров: мышца идёт первой и получает лишний подход
+  const foc = (p.focus || []).filter(m => plan.slots.includes(m) || plan.id === 'full'), slots = [...new Set([...foc, ...plan.slots])], extra = plan.slots.filter((m, i) => plan.slots.indexOf(m) !== i);
+  const near = { lats: 'lowback', traps: 'lowback', delts: 'chest', biceps: 'forearms', hams: 'glutes', glutes: 'hams' }; for (const m of foc.length ? [...slots, ...extra] : plan.slots) { if (res.length >= n) break; const free = x => !used.has(x.id), o = options(m, p, used).find(free) || (near[m] && options(near[m], p, used).find(free)); if (o) { used.add(o.id); res.push({ id: o.id, sets: per, rest: o.rest }); } } let left = total - res.length * per; for (let i = 0; left > 0 && i < res.length; i++, left--) res[i].sets++; for (const x of res) if (foc.some(m => EX[x.id].m.includes(m))) { x.sets++; x.foc = 1; } return res;
 }
 /** Есть ли чем тренировать главную мышцу плана. */
 export const possible = (plan, p) => plan.fixed ? build(plan, p).length > 2 : options(plan.slots[0], p).length > 0 && build(plan, p).length > 1;
