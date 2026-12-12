@@ -1,28 +1,31 @@
 // Добавки и замеры: учёт, остаток, разбор изменений и предложения, что поменять в плане.
-import { EX, MUSCLES } from './data.js?v=2';
-import * as S from './store.js?v=2';
-import * as F from './figure.js?v=2';
-import * as B from './brain.js?v=2';
+import { EX, MUSCLES } from './data.js?v=3';
+import * as S from './store.js?v=3';
+import * as F from './figure.js?v=3';
+import * as B from './brain.js?v=3';
+import { FOOD, SLOT, ORDER, diet, eaten, protein, foodHint, need } from './need.js?v=3';
 const DAY = B.DAY, KG = B.KG, esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const num = s => { const n = parseFloat(String(s).replace(',', '.')); return isFinite(n) && n >= 0 ? n : 0; }, short = t => new Date(t).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 
 /* ---------- добавки: данные ---------- */
-// adult: до 18 лет не предлагаем
+// adult: до 18 лет не предлагаем. str: что написано на упаковке, от этого зависит доза
 const CAT = {
-  protein: { n: 'Протеин', u: 'г', dose: 30, pack: 900, d: 'Это просто белок, как в еде. Засчитывается в дневную норму белка.' },
-  creatine: { n: 'Креатин', u: 'г', dose: 5, pack: 300, adult: 1, d: 'Обычно 3–5 г каждый день, время не важно. При болезнях почек сначала к врачу.' },
-  omega: { n: 'Омега-3', u: 'капс.', dose: 1, pack: 60, d: 'Принимай с едой, дозу смотри на упаковке.' },
-  vitd: { n: 'Витамин D', u: 'капс.', dose: 1, pack: 60, d: 'Дозу лучше подобрать с врачом по анализу крови.' },
-  magn: { n: 'Магний', u: 'капс.', dose: 1, pack: 60, d: 'Дозу смотри на упаковке.' },
-  multi: { n: 'Мультивитамины', u: 'табл.', dose: 1, pack: 60, d: 'Принимай с едой. Не складывай с другими витаминами без нужды.' },
-  pre: { n: 'Предтреник', u: 'порц.', dose: 1, pack: 30, adult: 1, d: 'Внутри обычно кофеин: не пей вечером и вместе с кофе. При проблемах с сердцем или давлением нельзя.' },
+  protein: { n: 'Протеин', u: 'г', pack: 900, str: ['Белка в 100 г порошка', 'г', 75, 40, 95] },
+  creatine: { n: 'Креатин', u: 'г', pack: 300, adult: 1, d: 'При болезнях почек сначала к врачу.' },
+  omega: { n: 'Омега-3', u: 'капс.', pack: 60, str: ['EPA и DHA в капсуле', 'мг', 300, 50, 1200] },
+  vitd: { n: 'Витамин D', u: 'капс.', pack: 60, str: ['В одной капсуле', 'МЕ', 1000, 100, 50000] },
+  magn: { n: 'Магний', u: 'капс.', pack: 60, str: ['Магния в капсуле', 'мг', 200, 20, 800] },
+  multi: { n: 'Мультивитамины', u: 'табл.', pack: 60, d: 'Не складывай с другими витаминами без нужды.' },
+  pre: { n: 'Предтреник', u: 'порц.', pack: 30, adult: 1, str: ['Кофеина в порции', 'мг', 200, 20, 600], d: 'Не пей вечером и вместе с кофе. При проблемах с сердцем или давлением нельзя.' },
 };
 const UNITS = ['г', 'капс.', 'табл.', 'порц.', 'мл'];
 const sups = () => S.get('sups', []), taken = () => S.get('supday', {});
 const setTaken = t => { const o = {}; for (const k of Object.keys(t).sort().slice(-21)) o[k] = t[k]; S.set('supday', o); };
+/** Добавка с сегодняшней дозой: считаем сами, пока человек не поправил руками (auto === false). */
+const live = (s, p) => { if (s.auto === false || !CAT[s.id]) return { ...s, when: s.when || Array(s.per).fill('w').map((_, i) => ['w', 'a', 'e'][i]) }; return { ...s, ...need(s.id, p, s.str) }; };
 /** Осталось ли что-то принять сегодня: для точки на вкладке. */
-export const supsDue = () => { const t = taken()[dayKey()] || {}; return sups().some(s => (t[s.id] || 0) < s.per); };
+export const supsDue = p => { const t = taken()[dayKey()] || {}; return sups().map(s => live(s, p)).some(s => !s.no && !s.train && (t[s.id] || 0) < s.per); };
 const daysLeft = s => s.left > 0 && s.dose > 0 ? Math.floor(s.left / (s.dose * s.per) + 1e-6) : 0;
 
 /* ---------- замеры: данные ---------- */
@@ -75,27 +78,45 @@ export function review(p, now = Date.now()) {
 /* ---------- экраны ---------- */
 export default function (u) {
   const { $, on, show, openSheet, closeSheet, buzz, toast, ask, pl, ico, go, range, ruler, sheet } = u, P = u.p;
-  const stock = s => { if (s.left == null) return 'Остаток не указан'; const d = daysLeft(s); return s.left <= 0 ? 'Закончилось' : `Осталось ${KG(s.left)} ${s.u}, ${d ? `хватит на ${pl(d, 'день', 'дня', 'дней')}` : 'меньше чем на день'}`; };
+  const stock = s => { if (s.left == null) return 'Сколько осталось, не указано'; const d = daysLeft(s); return s.left <= 0 ? 'Закончилось' : `Осталось ${KG(s.left)} ${s.u}${s.no || !s.dose ? '' : d ? `, хватит на ${pl(d, 'день', 'дня', 'дней')}` : ', меньше чем на день'}`; };
   function supsScreen(keep) {
-    const list = sups(), key = dayKey(), t = taken()[key] || {}, done = list.filter(s => (t[s.id] || 0) >= s.per).length, all = taken(), week = s => { let n = 0; for (let i = 0; i < 7; i++) if ((all[dayKey(Date.now() - i * DAY)]?.[s.id] || 0) >= s.per) n++; return n; };
-    const teen = P().age < 18, free = Object.entries(CAT).filter(([id, c]) => !list.some(s => s.id === id) && !(teen && c.adult));
-    show(`<div class="page"><h1>Добавки</h1><p>${list.length ? done === list.length ? 'На сегодня всё принято.' : `Сегодня принято ${done} из ${list.length}. Нажми на кружок, когда примешь.` : 'Отмечай, что принимаешь. Я посчитаю остаток и скажу, когда пора купить.'}</p>
-    ${list.length ? `<div class="sups">${list.map(s => { const n = Math.min(s.per, t[s.id] || 0), ok = n >= s.per, low = s.left != null && daysLeft(s) <= 7; return `<div class="${ok ? 'ok' : ''}"><button class="tick" data-t="${esc(s.id)}" aria-pressed="${ok}" aria-label="${esc(s.n)}: ${ok ? 'принято, отменить' : 'отметить приём'}">${ok ? ico('check') : s.per > 1 ? `${n}/${s.per}` : ''}</button><button class="open" data-s="${esc(s.id)}"><span><h3>${esc(s.n)}</h3><p>${KG(s.dose)} ${s.u}${s.per > 1 ? `, ${pl(s.per, 'раз', 'раза', 'раз')} в день` : ' в день'}. За неделю ${week(s)} из 7</p><p class="${low ? 'low' : ''}">${stock(s)}${low && s.left > 0 ? '. Пора купить' : ''}</p></span></button></div>`; }).join('')}</div>` : ''}
-    <h2>${list.length ? 'Добавить ещё' : 'Что принимаешь?'}</h2><div class="chips">${free.map(([id, c]) => `<button data-c="${id}">${c.n}</button>`).join('')}<button data-c="own">Своя добавка</button></div>
-    <p class="note">${teen ? 'Креатин и предтреники до 18 лет не предлагаю: их стоит обсудить с врачом. ' : ''}Добавки не обязательны, сон и еда важнее. Дозу смотри на упаковке. Если принимаешь лекарства, беременна или есть болезни, спроси врача.</p></div>`, { tab: 1, keep });
-    on('[data-c]', b => edit(b.dataset.c)); on('[data-s]', b => edit(b.dataset.s));
-    on('[data-t]', b => { const list = sups(), s = list.find(x => x.id === b.dataset.t), a = taken(), d = { ...(a[key] || {}) }, n = d[s.id] || 0, full = n >= s.per, back = full ? n : -1; d[s.id] = full ? 0 : n + 1; if (s.left != null) s.left = Math.max(0, Math.round((s.left + back * s.dose) * 100) / 100); a[key] = d; setTaken(a); S.set('sups', list); buzz(full ? 'sel' : 'ok'); if (s.left === 0 && !full) toast(`${s.n}: упаковка закончилась`); supsScreen(true); u.dots(); });
+    const p = P(), raw = sups(), list = raw.map(s => live(s, p)), key = dayKey(), all = taken(), t = all[key] || {}, q = protein(p, raw.find(s => s.id === 'protein')?.str), teen = p.age < 18, free = Object.entries(CAT).filter(([id, c]) => !list.some(s => s.id === id) && !(teen && c.adult));
+    const act = list.filter(s => !s.no), week = s => { let n = 0; for (let i = 0; i < 7; i++) if ((all[dayKey(Date.now() - i * DAY)]?.[s.id] || 0) >= s.per) n++; return n; };
+    // план на день: каждая порция отдельной строкой, по времени
+    const rows = ORDER.map(w => [w, act.flatMap(s => s.when.slice(0, s.per).map((x, i) => [s, i, x]).filter(r => r[2] === w))]).filter(r => r[1].length), total = act.filter(s => !s.train).reduce((a, s) => a + s.per, 0), done = act.filter(s => !s.train).reduce((a, s) => a + Math.min(s.per, t[s.id] || 0), 0);
+    const food = q.food ?? 0, w = v => Math.min(100, v / q.norm * 100), powder = act.some(s => s.id === 'protein') ? q.give : 0;
+    show(`<div class="page"><h1>Добавки</h1><p>Считаю от твоего веса, возраста, цели и еды. Говорю, что и когда принять.</p>
+    <div class="kcal prot"><p>Белок на день</p><div class="num">${q.norm} г</div>${q.food == null ? '<p>Отметь, что обычно ешь, и я скажу, сколько не хватает и сколько пить протеина. Это 20 секунд.</p><button class="btn" data-diet>Отметить еду</button>' : `<div class="need" role="img" aria-label="С едой ${food} г, порошком ${powder} г, норма ${q.norm} г"><i style="width:${w(food)}%"></i><b style="width:${Math.min(100 - w(food), w(powder))}%"></b></div><p>С едой ${food} г${powder ? `, порошком ${powder} г` : ''}. ${q.gap < 8 ? 'Белка хватает, порошок не нужен.' : powder && q.rest < 8 ? 'Вместе норма закрыта.' : `Не хватает ${powder ? q.rest : q.gap} г. Это примерно ${foodHint(powder ? q.rest : q.gap)}${powder ? '' : `, или ${q.g} г протеина${q.rest >= 8 ? ` и ${foodHint(q.rest)}` : ''}`}.`}</p><button class="link" data-diet>Изменить еду</button>`}</div>
+    ${rows.length ? `<h2>Что принять сегодня</h2><p class="note">${done >= total ? 'На сегодня всё.' : `Принято ${done} из ${total}. Нажми на кружок, когда примешь.`}</p>${rows.map(([w, a]) => `<h3 class="slot">${SLOT[w]}</h3><div class="sups">${a.map(([s, i]) => { const ok = (t[s.id] || 0) > i; return `<div><button class="tick" data-t="${esc(s.id)}" data-i="${i}" aria-pressed="${ok}" aria-label="${esc(s.n)}: ${ok ? 'принято, отменить' : 'отметить приём'}">${ok ? ico('check') : ''}</button><button class="open" data-s="${esc(s.id)}"><span><h3>${esc(s.n)}, ${KG(s.dose)} ${s.u}</h3><p>${s.id === 'protein' ? `${Math.round(s.dose / 10)} ст. ложки с горкой на стакан воды или молока` : s.train ? 'Только в день тренировки' : `За неделю ${week(s)} из 7`}</p></span></button></div>`; }).join('')}</div>`).join('')}` : ''}
+    ${list.length ? `<h2>Мои запасы</h2><div class="sups">${list.map(s => { const low = s.left != null && !s.no && daysLeft(s) <= 7; return `<div><button class="open" data-s="${esc(s.id)}"><span><h3>${esc(s.n)}</h3><p>${s.no ? esc(s.why) : ''}</p><p class="${low ? 'low' : ''}">${stock(s)}${low && s.left > 0 ? '. Пора купить' : ''}</p></span></button><button class="sw" data-s="${esc(s.id)}">${ico('me')}<small>Править</small></button></div>`; }).join('')}</div>` : ''}
+    <h2>${list.length ? 'Добавить ещё' : 'Что у тебя есть?'}</h2><div class="chips">${free.map(([id, c]) => `<button data-c="${id}">${c.n}</button>`).join('')}<button data-c="own">Своя добавка</button></div>
+    <p class="note">${teen ? 'Креатин и предтреники до 18 лет не предлагаю, а протеин обсуди с родителями: обычно хватает еды. ' : ''}Добавки не обязательны, сон и еда важнее. Это общие нормы для здоровых людей. Если принимаешь лекарства, беременна или есть болезни, спроси врача.</p></div>`, { tab: 1, keep });
+    on('[data-diet]', () => dietSheet()); on('[data-c]', b => edit(b.dataset.c)); on('[data-s]', b => edit(b.dataset.s));
+    on('[data-t]', b => { const l = sups(), s = l.find(x => x.id === b.dataset.t), L = live(s, P()), a = taken(), d = { ...(a[key] || {}) }, n = d[s.id] || 0, off = b.getAttribute('aria-pressed') === 'true'; d[s.id] = Math.max(0, off ? n - 1 : n + 1); if (s.left != null) s.left = Math.max(0, Math.round((s.left + (off ? 1 : -1) * L.dose) * 100) / 100); a[key] = d; setTaken(a); S.set('sups', l); buzz(off ? 'sel' : 'ok'); if (s.left === 0 && !off) toast(`${s.n}: упаковка закончилась`); supsScreen(true); u.dots(); });
+  }
+  /** Что человек ест: степперы по продуктам, сумма сразу видна. */
+  function dietSheet(then) {
+    const d = { ...(diet() || {}) }, p = P(), norm = B.calc(p).prot;
+    openSheet(`<h2>Что ты ешь за день?</h2><p class="note">Вспомни обычный день. Примерно, точность не нужна.</p><div class="foods">${FOOD.map(([k, n, h, g]) => `<div><span>${n}<small>${h}, ${g} г белка</small></span><button data-f="${k},-1" aria-label="${n}: меньше">−</button><b data-v="${k}">${d[k] || 0}</b><button data-f="${k},1" aria-label="${n}: больше">+</button></div>`).join('')}<div><span>Жирная рыба<small>сколько раз в неделю: лосось, скумбрия, сельдь</small></span><button data-f="fish,-1" aria-label="Рыба: меньше">−</button><b data-v="fish">${d.fish || 0}</b><button data-f="fish,1" aria-label="Рыба: больше">+</button></div></div><div class="stick"><button class="btn" data-ok></button></div>`);
+    const sum = () => { $('[data-ok]', sheet).textContent = `Готово: ${eaten(d)} из ${norm} г белка`; }; sum();
+    on('[data-f]', b => { const [k, q] = b.dataset.f.split(','); d[k] = Math.min(15, Math.max(0, (d[k] || 0) + +q)); $(`[data-v=${k}]`, sheet).textContent = d[k]; buzz('sel'); sum(); }, sheet);
+    $('[data-ok]', sheet).onclick = () => { S.set('diet', d); buzz('ok'); closeSheet(true); u.dots(); then ? then() : supsScreen(true); };
   }
   function edit(id) {
-    const list = sups(), old = list.find(s => s.id === id), c = CAT[id], s = old || { id: c ? id : 'x' + Date.now().toString(36), n: c?.n || '', u: c?.u || 'капс.', dose: c?.dose || 1, per: 1, left: null }, own = !c;
-    openSheet(`<h2>${old || c ? esc(s.n) : 'Своя добавка'}</h2>${c ? `<p class="note">${c.d}</p>` : ''}${own ? `<label class="fld">Название<input class="field" id="s-n" maxlength="30" value="${esc(s.n)}"></label><div class="fld">В чём считать<div class="pick five" id="s-u">${UNITS.map(q => `<button type="button" data-u="${q}" aria-pressed="${q === s.u}">${q}</button>`).join('')}</div></div>` : ''}
-    <div class="row"><label class="fld">За один раз, <i>${s.u}</i><input class="field" id="s-d" inputmode="decimal" value="${KG(s.dose)}"></label><label class="fld">Сейчас есть, <i>${s.u}</i><input class="field" id="s-l" inputmode="decimal" placeholder="например, ${c?.pack || 60}" value="${s.left == null ? '' : KG(s.left)}"></label></div>
-    <div class="fld">Сколько раз в день<div class="pick three" id="s-p">${[1, 2, 3].map(q => `<button type="button" data-p="${q}" aria-pressed="${q === s.per}">${q}</button>`).join('')}</div></div><p class="note" id="s-h"></p>
-    ${old ? `<button class="btn line" data-buy>Купил упаковку: плюс ${KG(s.pack || c?.pack || 60)} ${s.u}</button>` : ''}<button class="btn" data-save>${old ? 'Сохранить' : 'Добавить'}</button>${old ? '<button class="btn bad" data-rm>Убрать из списка</button>' : ''}`);
-    const q = x => $(x, sheet), hint = () => { const l = q('#s-l').value.trim(), d = num(q('#s-d').value) * s.per; q('#s-h').textContent = l && d ? `Хватит на ${pl(Math.floor(num(l) / d + 1e-6), 'день', 'дня', 'дней')}.` : 'Напиши, сколько осталось, и я посчитаю, на сколько дней хватит.'; }; hint(); sheet.querySelectorAll('input').forEach(i => i.oninput = hint);
-    on('[data-u]', b => { s.u = b.dataset.u; buzz('sel'); sheet.querySelectorAll('[data-u]').forEach(x => x.setAttribute('aria-pressed', x === b)); sheet.querySelectorAll('.fld i').forEach(i => i.textContent = s.u); }, sheet); on('[data-p]', b => { s.per = +b.dataset.p; buzz('sel'); sheet.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === b)); hint(); }, sheet);
+    const c = CAT[id]; if (id === 'protein' && !diet()) return dietSheet(() => edit(id));
+    const list = sups(), old = list.find(s => s.id === id), own = !c, s = old ? { ...old } : { id: c ? id : 'x' + Date.now().toString(36), n: c?.n || '', u: c?.u || 'капс.', dose: 1, per: 1, left: null, auto: !!c, str: c?.str?.[2] }; let man = s.auto === false;
+    openSheet(`<h2>${old || c ? esc(s.n) : 'Своя добавка'}</h2>${c ? '<div class="advice ok" id="s-a"></div>' : ''}${own ? `<label class="fld">Название<input class="field" id="s-n" maxlength="30" value="${esc(s.n)}"></label><div class="fld">В чём считать<div class="pick five" id="s-u">${UNITS.map(q => `<button type="button" data-u="${q}" aria-pressed="${q === s.u}">${q}</button>`).join('')}</div></div>` : ''}
+    ${c?.str ? `<label class="fld">${c.str[0]}, ${c.str[1]}<input class="field" id="s-str" inputmode="decimal" value="${KG(s.str || c.str[2])}"></label><p class="note">Посмотри на упаковке. Не нашёл? Оставь как есть.</p>` : ''}
+    <label class="fld">Сколько сейчас есть, <i>${s.u}</i><input class="field" id="s-l" inputmode="decimal" placeholder="например, ${c?.pack || 60}" value="${s.left == null ? '' : KG(s.left)}"></label><p class="note" id="s-h"></p>
+    <div id="s-m" ${own || man ? '' : 'hidden'}><div class="row"><label class="fld">За один раз, <i>${s.u}</i><input class="field" id="s-d" inputmode="decimal" value="${KG(s.dose || 1)}"></label></div><div class="fld" style="margin-top:14px">Сколько раз в день<div class="pick three" id="s-p">${[1, 2, 3].map(q => `<button type="button" data-p="${q}" aria-pressed="${q === s.per}">${q}</button>`).join('')}</div></div></div>
+    ${c ? `<button class="link" data-man>${man ? 'Пусть приложение посчитает само' : 'Указать дозу самому'}</button>` : ''}${old ? `<button class="btn line" data-buy>Купил упаковку: плюс ${KG(s.pack || c?.pack || 60)} ${s.u}</button>` : ''}<button class="btn" data-save>${old ? 'Сохранить' : 'Добавить'}</button>${old ? '<button class="btn bad" data-rm>Убрать из списка</button>' : ''}`);
+    const q = x => $(x, sheet), str = () => { const v = num(q('#s-str')?.value || 0); return c?.str && v >= c.str[3] && v <= c.str[4] ? v : c?.str?.[2]; };
+    const now = () => man || own ? { dose: num(q('#s-d').value), per: s.per } : need(id, P(), str());
+    const hint = () => { const n = now(), l = q('#s-l').value.trim(), d = n.dose * n.per; if (c) { const a = q('#s-a'); a.classList.toggle('ok', !n.no); a.innerHTML = ''; const h = document.createElement('h3'), t = document.createElement('p'); h.textContent = man ? 'Доза указана вручную' : n.no ? 'Сейчас не нужно' : `${KG(n.dose)} ${s.u}${n.per > 1 ? ` ${pl(n.per, 'раз', 'раза', 'раз')} в день` : n.train ? ' перед тренировкой' : ' в день'}`; t.textContent = man ? 'Сверься с упаковкой, я её не проверяю.' : `${n.why || ''}${c.d ? ' ' + c.d : ''}`; a.append(h, t); } q('#s-h').textContent = l && d ? `Хватит на ${pl(Math.floor(num(l) / d + 1e-6), 'день', 'дня', 'дней')}.` : 'Напиши остаток, и я скажу, когда пора купить.'; }; hint();
+    sheet.querySelectorAll('input').forEach(i => i.oninput = hint); on('[data-u]', b => { s.u = b.dataset.u; buzz('sel'); sheet.querySelectorAll('[data-u]').forEach(x => x.setAttribute('aria-pressed', x === b)); sheet.querySelectorAll('.fld i').forEach(i => i.textContent = s.u); }, sheet); on('[data-p]', b => { s.per = +b.dataset.p; buzz('sel'); sheet.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === b)); hint(); }, sheet);
+    const mb = q('[data-man]'); if (mb) mb.onclick = () => { const n = now(); man = !man; if (man) { q('#s-d').value = KG(n.dose || 1); s.per = n.per; sheet.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.p === s.per)); } q('#s-m').hidden = !man; mb.textContent = man ? 'Пусть приложение посчитает само' : 'Указать дозу самому'; hint(); };
     const buy = q('[data-buy]'); if (buy) buy.onclick = () => { q('#s-l').value = KG(num(q('#s-l').value) + (s.pack || c?.pack || 60)); buzz(); hint(); };
-    q('[data-save]').onclick = () => { if (own) s.n = q('#s-n').value.trim(); if (!s.n) return toast('Напиши название'); s.dose = num(q('#s-d').value); if (!s.dose) return toast('Сколько принимаешь за один раз?'); const l = q('#s-l').value.trim(); if (l && s.left == null) s.pack = num(l); s.left = l ? num(l) : null; if (!old) list.push(s); if (JSON.stringify(list).length > 3900) return toast('Слишком много добавок, убери лишние'); S.set('sups', list); buzz('ok'); closeSheet(); supsScreen(true); u.dots(); };
+    q('[data-save]').onclick = () => { if (own) s.n = q('#s-n').value.trim(); if (!s.n) return toast('Напиши название'); s.auto = !(own || man); if (!s.auto) { s.dose = num(q('#s-d').value); if (!s.dose) return toast('Сколько принимаешь за один раз?'); } if (c?.str) s.str = str(); const l = q('#s-l').value.trim(); if (l && s.left == null) s.pack = num(l); s.left = l ? num(l) : null; old ? list.splice(list.indexOf(old), 1, s) : list.push(s); if (JSON.stringify(list).length > 3900) return toast('Слишком много добавок, убери лишние'); S.set('sups', list); buzz('ok'); closeSheet(); supsScreen(true); u.dots(); };
     const rm = q('[data-rm]'); if (rm) rm.onclick = () => ask(`Убрать «${s.n}» из списка?`, () => { S.set('sups', list.filter(x => x.id !== id)); closeSheet(); supsScreen(true); u.dots(); });
   }
 

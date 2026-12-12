@@ -1,5 +1,5 @@
 // Человечек: 72 угла, карта мышц по пикселям, подсветка, переход «парень -> мышцы -> белый» и показ упражнений.
-import { GROUPS } from './data.js?v=2';
+import { GROUPS } from './data.js?v=3';
 export const N = 72, W = 620, H = 1240, mod = i => ((Math.round(i) % N) + N) % N;
 const pad = i => String(i).padStart(2, '0'), cache = new Map(), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
 export function img(src) { if (!cache.has(src)) cache.set(src, new Promise((ok, no) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => ok(i)); i.onerror = () => { cache.delete(src); no(Error(src)); }; i.src = src; })); return cache.get(src); }
@@ -7,7 +7,7 @@ const look = { white: [], human: [], muscle: [] }, mask = [];
 export const frame = (k, i) => img(`img/t72/${k}/${pad(i)}.webp`).then(x => look[k][i] = x);
 export async function loadMask(i) {
   if (mask[i]) return mask[i];
-  const im = await img(`img/t72/mask/${pad(i)}.png`), c = document.createElement('canvas'), w = W / 2, h = H / 2; c.width = w; c.height = h;
+  const im = await img(`img/mask18/${pad(i)}.png`), c = document.createElement('canvas'), w = W / 2, h = H / 2; c.width = w; c.height = h;
   const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
   for (let k = 0; k < g.length; k++) g[k] = Math.round(d[k * 4] / 12); return mask[i] = g; // 0 пусто, 1 кожа, 2.. мышцы
 }
@@ -61,7 +61,7 @@ export function intro(cv, end) {
   }); return () => { stop = true; };
 }
 /** Упражнение в движении: лист 6x4 из K кадров, туда и обратно, соседние кадры смешиваются. Фон по краям дотягивается. */
-export const K = 24, COVER = { plank: 12, sideplank: 12, wallsit: 12, hang: 12, jack: 12, climber: 12 };
+export const K = 24, COVER = { plank: 12, sideplank: 12, wallsit: 12, hang: 12, jack: 12, climber: 12, chew: 12, neckside: 12 };
 export function demo(cv, id, speed = 1) {
   let dead = false, shown = '', sheet = null, pic = null, t0 = 0; const S = 512, x = cv.getContext('2d'), gone = performance.now();
   const put = p => {

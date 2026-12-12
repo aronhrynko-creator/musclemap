@@ -1,6 +1,6 @@
 // Расчёты и подбор: калькулятор, свежесть мышц, составление тренировки, замены.
-import { EX, PLANS, GEAR } from './data.js?v=2';
-import * as S from './store.js?v=2';
+import { EX, PLANS, GEAR } from './data.js?v=3';
+import * as S from './store.js?v=3';
 export const DAY = 864e5, KG = v => String(Math.round(v * 10) / 10).replace('.', ',');
 export const blank = { sex: 'm', age: 25, h: 175, kg: 72, goal: 'keep', day: 0, days: 3, lvl: 1, gear: [], pain: [], min: 30 };
 export const prof = () => ({ ...blank, ...S.get('profile', {}) });
@@ -20,13 +20,28 @@ export function load(ws = S.workouts(), now = Date.now()) {
 export function last(id, ws = S.workouts()) { for (const w of ws) { const x = w.e.find(e => e[0] === id); if (x) return { t: w.t, sets: x[1] }; } return null; }
 const score = (e, p, used) => { const l = last(e.id); return (e.l > p.lvl ? -9 * (e.l - p.lvl) : e.l * 2) + (e.g.length ? 2.5 : 0) + (l && Date.now() - l.t < 21 * DAY ? 3 : 0) - (used.has(e.id) ? 99 : 0) + (e.t ? -1 : 0); };
 export function options(muscle, p, used = new Set()) { const all = Object.values(EX).filter(e => e.m.includes(muscle) && fits(e, p)), own = e => score(e, p, used) + (e.m[0] === muscle ? 6 : 0); return all.sort((a, b) => own(b) - own(a)); }
-/** Сколько ставить в подход: как в прошлый раз, а если всё вышло легко, чуть больше. */
+const LEGS = ['quads', 'glutes', 'hams', 'calves', 'adductors'], near_ = (v, st) => Math.max(st, Math.round(v / st) * st);
+/** Рабочий вес для новичка в этом упражнении: доля от веса тела с поправкой на опыт, пол и возраст. */
+export function startKg(e, p) {
+  if (!e.w || !e.k) return 0; const legs = LEGS.includes(e.m[0]), kg = Math.min(p.kg, 27 * (p.h / 100) ** 2), age = p.age < 16 ? .65 : p.age < 18 ? .85 : p.age > 65 ? .65 : p.age > 55 ? .8 : 1;
+  const v = kg * e.k * [1, 1.35, 1.7][p.lvl - 1] * (p.sex === 'm' ? 1 : legs ? .75 : .58) * age; return e.g.includes('bb') ? Math.max(20, near_(v, 2.5)) : near_(v, e.w);
+}
+/** Вес и повторы на подход: в первый раз по формуле, дальше от прошлого раза. why: откуда число. */
 export function target(id, p) {
-  const e = EX[id], l = last(id); if (e.t) { const best = l ? Math.max(...l.sets.map(s => s[1])) : 0; return { w: 0, r: best ? Math.min(180, best >= e.t[1] ? best + 5 : best + 5) : e.t[0] + (p.lvl - 1) * 10, up: !!best }; }
-  const start = { db: p.sex === 'm' ? 6 : 3, bb: 20, cable: p.sex === 'm' ? 20 : 10 }, kind = e.g.find(g => start[g]); if (!l) return { w: e.w ? start[kind] || 0 : 0, r: Math.round((e.r[0] + e.r[1]) / 2 - (p.lvl === 1 ? 1 : 0)), up: false };
-  const w = Math.max(...l.sets.map(s => s[0])), top = l.sets.filter(s => s[0] === w), r = Math.min(...top.map(s => s[1])), done = top.length >= 2 && r >= e.r[1]; return done && e.w ? { w: w + e.w, r: e.r[0], up: true } : { w, r: done ? r + 1 : Math.max(e.r[0] - 2, Math.round(top.reduce((a, s) => a + s[1], 0) / top.length)), up: done };
+  const e = EX[id], l = last(id);
+  if (e.t) { const best = l ? Math.max(...l.sets.map(s => s[1])) : 0; return { w: 0, r: best ? Math.min(180, best + 5) : e.t[0] + (p.lvl - 1) * 10, up: !!best, why: best ? `В прошлый раз ${best} с, сегодня на 5 больше.` : 'Для начала этого хватит.' }; }
+  const [a, b] = e.r, mid = Math.round(a + (b - a) * (p.goal === 'lose' ? .75 : p.goal === 'gain' ? .4 : .5)) - (p.lvl === 1 && !e.w ? 1 : 0);
+  if (!l) { const w = startKg(e, p), bar = e.g.includes('bb') && w === 20; return { w, r: mid, up: false, why: w ? bar ? 'Это пустой гриф. Если тяжело, возьми упражнение с гантелями.' : `Посчитал по твоему весу, возрасту и опыту${e.g.includes('db') && e.id !== 'goblet' && e.id !== 'overhead' && !e.side ? '. Это вес одной гантели' : ''}. После подхода скажи, легко или тяжело, и я поправлю.` : 'Повторов столько, чтобы последние 2–3 давались трудно.' }; }
+  const w = l.sets.at(-1)[0], top = l.sets.filter(s => s[0] === w), r = Math.min(...top.map(s => s[1])), done = top.length >= 2 && r >= b;
+  if (done && e.w) return { w: w + e.w, r: a, up: true, why: `В прошлый раз ${KG(w)} кг дались ${r} раз. Пора прибавить.` }; return { w, r: done ? r + 1 : Math.max(a - 2, Math.round(top.reduce((q, s) => q + s[1], 0) / top.length)), up: done, why: done ? 'В прошлый раз вышло легко, делаем на раз больше.' : 'Как в прошлый раз. Дойдёшь до ' + b + ' раз, прибавлю.' };
+}
+/** Следующий подход после оценки: -1 тяжело, 0 нормально, 1 легко. */
+export function tune(e, [kg, n], mark) {
+  if (!mark) return [kg, n]; if (e.t) return [0, Math.max(10, n + mark * 5)]; if (!e.w) return [0, Math.max(3, n + mark * 2)];
+  const st = kg >= 40 ? Math.max(e.w, 5) : e.w, min = e.g.includes('bb') ? 20 : e.w, w = Math.max(min, kg + mark * st); return w === kg ? [kg, Math.max(3, n + mark * 2)] : [w, n];
 }
 export function build(plan, p, min = p.min) {
+  if (plan.set) { const used = new Set(); return plan.set.map(([id, sets]) => { let e = EX[id]; if (!fits(e, p) || used.has(id)) e = options(e.m[0], p, used).find(x => !used.has(x.id)); if (!e) return null; used.add(e.id); return { id: e.id, sets, rest: Math.min(45, e.rest) }; }).filter(Boolean); }
   if (plan.fixed) { const used = new Set(), ids = plan.fixed.map(id => { const e = EX[id]; if (fits(e, p) && !used.has(id)) { used.add(id); return id; } for (const m of e.m) { const o = options(m, { ...p, gear: [] }, used).find(x => !used.has(x.id)); if (o) { used.add(o.id); return o.id; } } return null; }).filter(Boolean); return ids.map(id => ({ id, sets: 1, sec: 30, rest: 15 })); }
   const total = Math.max(4, Math.round(min / 2.1)), per = p.lvl === 1 && min < 25 ? 2 : 3, n = Math.max(2, Math.min(plan.slots.length, Math.round(total / per))), used = new Set(), res = [];
   // упор по итогам замеров: мышца идёт первой и получает лишний подход
@@ -34,7 +49,7 @@ export function build(plan, p, min = p.min) {
   const near = { lats: 'lowback', traps: 'lowback', delts: 'chest', biceps: 'forearms', hams: 'glutes', glutes: 'hams' }; for (const m of foc.length ? [...slots, ...extra] : plan.slots) { if (res.length >= n) break; const free = x => !used.has(x.id), o = options(m, p, used).find(free) || (near[m] && options(near[m], p, used).find(free)); if (o) { used.add(o.id); res.push({ id: o.id, sets: per, rest: o.rest }); } } let left = total - res.length * per; for (let i = 0; left > 0 && i < res.length; i++, left--) res[i].sets++; for (const x of res) if (foc.some(m => EX[x.id].m.includes(m))) { x.sets++; x.foc = 1; } return res;
 }
 /** Есть ли чем тренировать главную мышцу плана. */
-export const possible = (plan, p) => plan.fixed ? build(plan, p).length > 2 : options(plan.slots[0], p).length > 0 && build(plan, p).length > 1;
+export const possible = (plan, p) => plan.fixed || plan.set ? build(plan, p).length > 2 : options(plan.slots[0], p).length > 0 && build(plan, p).length > 1;
 export const minutes = items => Math.max(1, Math.round(items.reduce((a, x) => a + x.sets * ((x.sec || EX[x.id].t?.[0] || 40) * (EX[x.id].side && !x.sec ? 1.6 : 1) + x.rest), 0) / 60));
 export function replace(id, p, used) { const e = EX[id], seen = new Set(), out = []; for (const m of [...e.m, ...e.s]) for (const o of options(m, p)) if (o.id !== id && !used.has(o.id) && !seen.has(o.id)) { seen.add(o.id); out.push(o); } return out.slice(0, 8); }
 /** Что тренировать сегодня: план, чьи мышцы отдохнули лучше всего. */
