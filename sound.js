@@ -1,6 +1,6 @@
 // Звуки таймера. Правило простое: звук вверх = начинай, звук вниз = стоп.
 // Низкие «пум» за 3 секунды до старта, тихий тик каждую секунду работы, последние 3 секунды громкие и высокие.
-import * as S from './store.js?v=3';
+import * as S from './store.js?v=4';
 let ac = null, out = null, live = [], cur = null, spare = [];
 export const prefs = () => ({ on: true, tick: true, loud: false, ...S.get('sound', {}) });
 export const setPrefs = x => { S.set('sound', { ...prefs(), ...x }); mode(); replan(); };

@@ -1,7 +1,7 @@
 // Прогноз: когда какой результат. Диапазон, а не обещание: темпы взяты из обычных рекомендаций, свои замеры ложатся поверх.
-import * as S from './store.js?v=3';
-import * as B from './brain.js?v=3';
-import { measures } from './body.js?v=3';
+import * as S from './store.js?v=4';
+import * as B from './brain.js?v=4';
+import { measures } from './body.js?v=4';
 const DAY = B.DAY, WK = 7 * DAY, KG = B.KG, mon = t => new Date(t).toLocaleDateString('ru', { month: 'short' }).replace('.', ''), full = t => new Date(t).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 export function model(p, kind, now = Date.now()) {
   const ws = S.workouts(), begin = ws.at(-1)?.t || now, c = B.calc(p), goal = c.goal, two = ws.filter(w => now - w.t < 14 * DAY).length, plan = p.days * 2, pace = now - begin > 14 * DAY ? Math.min(1, two / plan) : 1;

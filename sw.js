@@ -1,5 +1,5 @@
 // Картинки один раз с сети, дальше с телефона: в зале без интернета всё работает. Код всегда берём свежий, если есть связь.
-const C = 'mm-3';
+const C = 'mm-4';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

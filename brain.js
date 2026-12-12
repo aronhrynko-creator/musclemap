@@ -1,6 +1,6 @@
 // Расчёты и подбор: калькулятор, свежесть мышц, составление тренировки, замены.
-import { EX, PLANS, GEAR } from './data.js?v=3';
-import * as S from './store.js?v=3';
+import { EX, PLANS, GEAR } from './data.js?v=4';
+import * as S from './store.js?v=4';
 export const DAY = 864e5, KG = v => String(Math.round(v * 10) / 10).replace('.', ',');
 export const blank = { sex: 'm', age: 25, h: 175, kg: 72, goal: 'keep', day: 0, days: 3, lvl: 1, gear: [], pain: [], min: 30 };
 export const prof = () => ({ ...blank, ...S.get('profile', {}) });

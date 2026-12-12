@@ -1,9 +1,9 @@
 // Добавки и замеры: учёт, остаток, разбор изменений и предложения, что поменять в плане.
-import { EX, MUSCLES } from './data.js?v=3';
-import * as S from './store.js?v=3';
-import * as F from './figure.js?v=3';
-import * as B from './brain.js?v=3';
-import { FOOD, SLOT, ORDER, diet, eaten, protein, foodHint, need } from './need.js?v=3';
+import { EX, MUSCLES } from './data.js?v=4';
+import * as S from './store.js?v=4';
+import * as F from './figure.js?v=4';
+import * as B from './brain.js?v=4';
+import { FOOD, SLOT, ORDER, diet, eaten, protein, foodHint, need } from './need.js?v=4';
 const DAY = B.DAY, KG = B.KG, esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const num = s => { const n = parseFloat(String(s).replace(',', '.')); return isFinite(n) && n >= 0 ? n : 0; }, short = t => new Date(t).toLocaleDateString('ru', { day: 'numeric', month: 'long' });

@@ -1,5 +1,5 @@
 // Человечек: 72 угла, карта мышц по пикселям, подсветка, переход «парень -> мышцы -> белый» и показ упражнений.
-import { GROUPS } from './data.js?v=3';
+import { GROUPS } from './data.js?v=4';
 export const N = 72, W = 620, H = 1240, mod = i => ((Math.round(i) % N) + N) % N;
 const pad = i => String(i).padStart(2, '0'), cache = new Map(), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
 export function img(src) { if (!cache.has(src)) cache.set(src, new Promise((ok, no) => { const i = new Image(); i.onload = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(() => ok(i)); i.onerror = () => { cache.delete(src); no(Error(src)); }; i.src = src; })); return cache.get(src); }
